@@ -1070,3 +1070,83 @@ class AliadoApertura(models.Model):
     class Meta:
         managed = False
         db_table = 'products_aliadoapertura'
+
+
+# ------------------------------------------------------------------ #
+#  Cambio de producto (ver products/cambios.py)                       #
+# ------------------------------------------------------------------ #
+
+def generar_token_cambio():
+    """Token opaco del enlace de pago https://www.hardcoregames.co/cambio/<token>."""
+    return secrets.token_urlsafe(32)
+
+
+class ProductChange(models.Model):
+    """Un cambio de producto sobre una venta ya entregada (SaleDetail). Lo
+    crea un admin; el cliente solo paga la diferencia con el enlace. Tabla
+    creada a mano (products/sql/2026-11-cambio-producto.sql), managed = False
+    como PaymentPlan/ProductAlias."""
+
+    ESTADO_PENDIENTE_PAGO = 'pendiente_pago'
+    ESTADO_PAGADO_SIN_STOCK = 'pagado_sin_stock'
+    ESTADO_APLICADO = 'aplicado'
+    ESTADO_VENCIDO = 'vencido'
+    ESTADO_CANCELADO = 'cancelado'
+    ESTADO_CHOICES = (
+        (ESTADO_PENDIENTE_PAGO, 'Pendiente de pago'),
+        (ESTADO_PAGADO_SIN_STOCK, 'Pagado, sin stock para entregar'),
+        (ESTADO_APLICADO, 'Aplicado'),
+        (ESTADO_VENCIDO, 'Vencido'),
+        (ESTADO_CANCELADO, 'Cancelado'),
+    )
+
+    id = models.AutoField(primary_key=True)
+    saledetail = models.ForeignKey(
+        SaleDetail, null=True, blank=True, on_delete=models.DO_NOTHING,
+        db_column='saledetail_id', related_name='cambios',
+    )
+    user = models.ForeignKey(User, on_delete=models.DO_NOTHING, db_column='user_id', related_name='cambios_producto')
+    old_gamedetail = models.ForeignKey(
+        GameDetail, null=True, blank=True, on_delete=models.DO_NOTHING,
+        db_column='old_gamedetail_id', related_name='cambios_salientes',
+    )
+    new_gamedetail = models.ForeignKey(
+        GameDetail, null=True, blank=True, on_delete=models.DO_NOTHING,
+        db_column='new_gamedetail_id', related_name='cambios_entrantes',
+    )
+    old_cuenta = models.ForeignKey(
+        ProductAccounts, null=True, blank=True, on_delete=models.DO_NOTHING,
+        db_column='old_cuenta_id', related_name='+',
+    )
+    titulo_anterior = models.CharField(max_length=300, default='', blank=True)
+    titulo_nuevo = models.CharField(max_length=300, default='', blank=True)
+    precio_anterior = models.IntegerField(default=0)
+    precio_nuevo = models.IntegerField(default=0)
+    monto = models.IntegerField(default=0, help_text='Lo que paga el cliente. 0 = sin diferencia.')
+    saldo_a_favor = models.IntegerField(default=0, help_text='Se acredita al cliente si el producto nuevo es mas barato.')
+    estado = models.CharField(max_length=25, choices=ESTADO_CHOICES, default=ESTADO_PENDIENTE_PAGO)
+    token = models.CharField(max_length=64, unique=True, default=generar_token_cambio)
+    excepcion_ventana = models.BooleanField(default=False)
+    anterior_liberado = models.BooleanField(default=False)
+    creado_por = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.DO_NOTHING,
+        db_column='creado_por_id', related_name='+',
+    )
+    transaction = models.ForeignKey(
+        Transactions, null=True, blank=True, on_delete=models.DO_NOTHING,
+        db_column='transaction_id', related_name='+',
+    )
+    nota = models.TextField(default='', blank=True)
+    created_at = models.DateTimeField(default=datetime.now)
+    expires_at = models.DateTimeField()
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = 'products_productchange'
+        verbose_name = 'un cambio de producto'
+        verbose_name_plural = 'Cambios de producto'
+        ordering = ['-id']
+
+    def __str__(self):
+        return f'Cambio #{self.pk}: {self.titulo_anterior} -> {self.titulo_nuevo}'

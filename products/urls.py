@@ -1,6 +1,6 @@
 from django.urls import path
 
-from products import views, views_alianzas, views_planes
+from products import views, views_alianzas, views_cambios, views_planes
 
 urlpatterns = [
     path("getAllProducts/", views.get_all_products, name="get_all_products"),
@@ -52,6 +52,11 @@ urlpatterns = [
     path("planes/cuotaTransferenciaCreate/", views_planes.cuota_transferencia_create,
         name="cuota_transferencia_create"),
     path("planes/cuotaBoldHash/", views_planes.cuota_bold_hash, name="cuota_bold_hash"),
+    # Cambio de producto (ver products/cambios.py): pago de la diferencia con el enlace del cliente.
+    path("cambios/porToken/<str:token>/", views_cambios.cambio_por_token, name="cambio_por_token"),
+    path("cambios/transferenciaCreate/", views_cambios.cambio_transferencia_create,
+        name="cambio_transferencia_create"),
+    path("cambios/boldHash/", views_cambios.cambio_bold_hash, name="cambio_bold_hash"),
     # Beneficios aliados: ver products/alianzas.py
     path("beneficios-aliados/", views_alianzas.beneficios_aliados, name="beneficios_aliados"),
     path("beneficios-aliados/<int:aliado_id>/apertura/", views_alianzas.apertura_aliado,

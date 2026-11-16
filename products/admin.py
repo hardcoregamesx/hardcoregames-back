@@ -18,7 +18,7 @@ from django.shortcuts import redirect, get_object_or_404, render
 from products.accountProductForm import AccountProductForm, FileForm
 from products.formProducts import ProductsFormCreate
 from products.managePriceFile import ManegePricesFile
-from products.models import Products, ProductsType, SaleDetail, ProductAccounts, Files, GameDetail, Consoles, \
+from products.models import ProductChange, Products, ProductsType, SaleDetail, ProductAccounts, Files, GameDetail, Consoles, \
     TypeGames, VariablesSistema, Licenses, TypeAccounts, Coupon, CouponRule, CouponRedemption, ProductoDestacado, \
     GameDetailInventario, ProductAlias, CouponPurgeLog, ProductoOfertaSemana, PaymentPlan, PaymentInstallment, Aliado
 from django.contrib.admin import DateFieldListFilter
@@ -749,10 +749,10 @@ class SalesDetailAdmin(admin.ModelAdmin):
             print(sale)
         messages.add_message(request, messages.INFO, 'Mensaje enviado exitosamente')
 
-    actions = [send_email_renovation]
+    actions = ['send_email_renovation', 'crear_cambio_producto']
     search_fields = ["usuario__email", "producto__title", "cuenta__cuenta"]
     list_per_page = 10
-    readonly_fields = ('cancelar_venta_boton',)
+    readonly_fields = ('cancelar_venta_boton', 'cambiar_producto_boton')
 
     def cancelar_venta_boton(self, obj):
         if not obj or not obj.pk:
@@ -762,6 +762,101 @@ class SalesDetailAdmin(admin.ModelAdmin):
             '<a class="button" href="{}" style="background:#c0392b;color:#fff;'
             'padding:8px 14px;border-radius:4px;">Cancelar venta</a>', url)
     cancelar_venta_boton.short_description = 'Cancelar venta'
+
+    def cambiar_producto_boton(self, obj):
+        if not obj or not obj.pk:
+            return '-'
+        url = reverse('admin:products_saledetail_cambio', args=[obj.pk])
+        return format_html(
+            '<a class="button" href="{}" style="background:#2d6cdf;color:#fff;'
+            'padding:8px 14px;border-radius:4px;">Cambiar producto</a>', url)
+    cambiar_producto_boton.short_description = 'Cambiar producto'
+
+    @admin.action(description='Crear cambio de producto')
+    def crear_cambio_producto(self, request, queryset):
+        if queryset.count() != 1:
+            self.message_user(request, 'Selecciona una sola venta para crear el cambio.', messages.WARNING)
+            return None
+        return redirect(reverse('admin:products_saledetail_cambio', args=[queryset.first().pk]))
+
+    def cambio_view(self, request, object_id):
+        """Pantalla para cambiar el producto de una venta ya entregada (ver
+        products/cambios.py): el admin elige el producto nuevo y el sistema
+        genera el enlace de pago de la diferencia."""
+        from django.db.models import Q
+        from django.utils import timezone as dj_timezone
+        from products import cambios
+        from products.models import ProductChange
+
+        venta = get_object_or_404(SaleDetail, pk=object_id)
+        change_url = reverse('admin:products_saledetail_change', args=[venta.pk])
+        q = (request.POST.get('q') or request.GET.get('q') or '').strip()
+
+        if request.method == 'POST' and request.POST.get('nuevo_id'):
+            nuevo = GameDetail.objects.select_related('producto', 'consola', 'licencia').filter(
+                pk=request.POST.get('nuevo_id')).first()
+            monto_txt = (request.POST.get('monto') or '').strip()
+            try:
+                monto_manual = int(monto_txt) if monto_txt != '' else None
+            except ValueError:
+                monto_manual = None
+                messages.error(request, 'El monto a cobrar debe ser un número entero.')
+            else:
+                try:
+                    cambio = cambios.crear_cambio(
+                        venta, nuevo, request.user,
+                        excepcion=bool(request.POST.get('excepcion')),
+                        monto_manual=monto_manual,
+                        nota=(request.POST.get('nota') or '').strip(),
+                    )
+                except cambios.CambioError as exc:
+                    messages.error(request, str(exc))
+                else:
+                    if cambio.estado == ProductChange.ESTADO_APLICADO:
+                        messages.success(
+                            request,
+                            'Cambio aplicado al instante (no había nada por pagar). '
+                            'Se le entregó el producto nuevo y se le envió el correo.')
+                    else:
+                        messages.success(request, 'Cambio creado. Envíale al cliente el enlace de pago de abajo.')
+                        if request.POST.get('enviar_correo'):
+                            try:
+                                cambios.enviar_correo_enlace(cambio)
+                                messages.success(request, 'También se lo mandamos por correo.')
+                            except Exception:
+                                messages.warning(request, 'No se pudo enviar el correo: copia el enlace y mándaselo a mano.')
+                    return redirect(reverse('admin:products_productchange_change', args=[cambio.pk]))
+
+        candidatos = []
+        if q:
+            qs = GameDetail.objects.select_related('producto', 'consola', 'licencia').filter(
+                stock__gt=0, cuenta__isnull=False).exclude(pk=venta.combinacion_id)
+            for w in q.split():
+                qs = qs.filter(Q(producto__title__icontains=w) | Q(producto__alias_set__alias__icontains=w))
+            precio_actual = venta.combinacion.precio_contado() if venta.combinacion else 0
+            for gd in qs.distinct().order_by('producto__title', 'consola__descripcion')[:60]:
+                candidatos.append({
+                    'gd': gd,
+                    'precio': gd.precio_contado(),
+                    'diferencia': gd.precio_contado() - precio_actual,
+                })
+
+        limite = venta.fecha_venta + timedelta(hours=cambios.VENTANA_HORAS)
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Cambiar producto — venta #%s' % venta.pk,
+            'venta': venta,
+            'precio_actual': venta.combinacion.precio_contado() if venta.combinacion else 0,
+            'q': q,
+            'candidatos': candidatos,
+            'limite': limite,
+            'dentro_ventana': dj_timezone.now() <= limite,
+            'horas_ventana': cambios.VENTANA_HORAS,
+            'cambios_previos': ProductChange.objects.filter(saledetail_id=venta.pk).order_by('-id'),
+            'change_url': change_url,
+            'opts': self.model._meta,
+        }
+        return render(request, 'admin/products/saledetail/cambiar_producto.html', context)
 
     def cancelar_venta_view(self, request, object_id):
         """Anula una venta: quita los puntos que dio, la retira del panel del
@@ -874,6 +969,11 @@ class SalesDetailAdmin(admin.ModelAdmin):
                 '<path:object_id>/cancelar/',
                 self.admin_site.admin_view(self.cancelar_venta_view),
                 name='products_saledetail_cancelar',
+            ),
+            path(
+                '<path:object_id>/cambio/',
+                self.admin_site.admin_view(self.cambio_view),
+                name='products_saledetail_cambio',
             ),
             path(
                 'compradores/',
@@ -1581,3 +1681,109 @@ class AliadoAdmin(admin.ModelAdmin):
     def codigo_este_mes(self, obj):
         from products.alianzas import codigo_del_mes, hoy_colombia
         return codigo_del_mes(obj, hoy_colombia())
+
+
+class ProductChangeAdmin(admin.ModelAdmin):
+    """Cambios de producto sobre ventas ya entregadas (ver products/cambios.py).
+    Se crean desde la venta (botón "Cambiar producto"), no desde aquí."""
+
+    list_display = ['pk', 'cliente', 'titulo_anterior', 'titulo_nuevo', 'monto', 'saldo_a_favor',
+                    'estado', 'anterior_liberado', 'created_at']
+    list_filter = ['estado', 'anterior_liberado', ('created_at', DateFieldListFilter)]
+    search_fields = ['user__email', 'titulo_anterior', 'titulo_nuevo', 'token']
+    list_per_page = 25
+    actions = ['liberar_anterior', 'reintentar_entrega', 'reenviar_enlace', 'cancelar_cambio']
+    fields = ['enlace_pago', 'estado', 'cliente', 'venta', 'titulo_anterior', 'titulo_nuevo',
+              'precio_anterior', 'precio_nuevo', 'monto', 'saldo_a_favor', 'cuenta_anterior',
+              'anterior_liberado', 'excepcion_ventana', 'creado_por', 'transaction', 'nota',
+              'created_at', 'expires_at', 'applied_at']
+    readonly_fields = ['enlace_pago', 'estado', 'cliente', 'venta', 'titulo_anterior', 'titulo_nuevo',
+                       'precio_anterior', 'precio_nuevo', 'monto', 'saldo_a_favor', 'cuenta_anterior',
+                       'anterior_liberado', 'excepcion_ventana', 'creado_por', 'transaction',
+                       'created_at', 'expires_at', 'applied_at']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def cliente(self, obj):
+        return obj.user.email if obj.user_id else '-'
+
+    def venta(self, obj):
+        if not obj.saledetail_id:
+            return '-'
+        url = reverse('admin:products_saledetail_change', args=[obj.saledetail_id])
+        return format_html('<a href="{}">Venta #{}</a>', url, obj.saledetail_id)
+
+    def cuenta_anterior(self, obj):
+        """Credenciales de la cuenta que se le había entregado: la que hay que
+        liberar a mano (no se libera sola)."""
+        cuenta = obj.old_cuenta
+        if not cuenta:
+            return '-'
+        return format_html('{} / {}', cuenta.cuenta, cuenta.password or '')
+    cuenta_anterior.short_description = 'Cuenta anterior (a liberar)'
+
+    def enlace_pago(self, obj):
+        from products import cambios
+        if not obj.pk:
+            return '-'
+        url = cambios.url_cambio(obj)
+        return format_html('<input type="text" readonly value="{}" style="width:560px" onclick="this.select()">', url)
+    enlace_pago.short_description = 'Enlace de pago (cópialo y mándaselo al cliente)'
+
+    @admin.action(description='Marcar producto anterior como liberado (+1 stock)')
+    def liberar_anterior(self, request, queryset):
+        from products import cambios
+        from products.models import ProductChange
+        hechos = 0
+        for cambio in queryset:
+            if cambio.estado != ProductChange.ESTADO_APLICADO:
+                self.message_user(request, f'#{cambio.pk}: solo se libera un cambio ya aplicado.', messages.WARNING)
+            elif cambio.anterior_liberado:
+                self.message_user(request, f'#{cambio.pk}: ya estaba liberado.', messages.WARNING)
+            elif cambios.liberar_producto_anterior(cambio):
+                hechos += 1
+        if hechos:
+            self.message_user(request, f'{hechos} producto(s) anterior(es) liberado(s): se devolvió 1 unidad al stock de cada uno.')
+
+    @admin.action(description='Reintentar entrega (pagado sin stock)')
+    def reintentar_entrega(self, request, queryset):
+        from products import cambios
+        from products.models import ProductChange
+        for cambio in queryset:
+            if cambio.estado != ProductChange.ESTADO_PAGADO_SIN_STOCK:
+                self.message_user(request, f'#{cambio.pk}: no está en "pagado sin stock".', messages.WARNING)
+            elif cambios.aplicar_cambio(cambio.pk):
+                self.message_user(request, f'#{cambio.pk}: entregado.')
+            else:
+                self.message_user(request, f'#{cambio.pk}: sigue sin stock del producto nuevo.', messages.ERROR)
+
+    @admin.action(description='Reenviar enlace de pago por correo')
+    def reenviar_enlace(self, request, queryset):
+        from products import cambios
+        for cambio in queryset:
+            if not cambios.esta_vigente(cambio):
+                self.message_user(request, f'#{cambio.pk}: no está pendiente o el enlace venció.', messages.WARNING)
+                continue
+            try:
+                cambios.enviar_correo_enlace(cambio)
+                self.message_user(request, f'#{cambio.pk}: enlace enviado a {cambio.user.email}.')
+            except Exception:
+                self.message_user(request, f'#{cambio.pk}: no se pudo enviar el correo.', messages.ERROR)
+
+    @admin.action(description='Cancelar cambio (solo pendientes de pago)')
+    def cancelar_cambio(self, request, queryset):
+        from products.models import ProductChange
+        n = queryset.filter(estado=ProductChange.ESTADO_PENDIENTE_PAGO).update(
+            estado=ProductChange.ESTADO_CANCELADO)
+        self.message_user(request, f'{n} cambio(s) cancelado(s).')
+
+    def save_model(self, request, obj, form, change):
+        # Solo la nota es editable; el resto lo maneja products/cambios.py.
+        obj.save(update_fields=['nota'])
+
+
+admin.site.register(ProductChange, ProductChangeAdmin)

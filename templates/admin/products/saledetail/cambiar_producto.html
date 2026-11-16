@@ -1,0 +1,72 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block content %}
+<style>
+  .hc-box{border:1px solid #ccc;border-radius:6px;padding:12px 16px;margin-bottom:16px;max-width:900px;background:#fff;color:#222}
+  .hc-ok{color:#1e7d32;font-weight:600}
+  .hc-warn{color:#b26a00;font-weight:600}
+  .hc-bad{color:#c0392b;font-weight:600}
+  table.hc-t{border-collapse:collapse;width:100%;max-width:900px}
+  table.hc-t th,table.hc-t td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;color:#222}
+</style>
+
+<p><a href="{{ change_url }}">&larr; Volver a la venta</a></p>
+
+<div class="hc-box">
+  <p><b>Cliente:</b> {{ venta.usuario.email }}</p>
+  <p><b>Producto actual:</b> {{ venta.combinacion }} &mdash; precio de catálogo hoy: <b>${{ precio_actual }}</b></p>
+  <p><b>Comprado:</b> {{ venta.fecha_venta|date:"d/m/Y H:i" }}.
+    {% if dentro_ventana %}<span class="hc-ok">Dentro de la ventana de {{ horas_ventana }} horas</span> (hasta {{ limite|date:"d/m/Y H:i" }}).
+    {% else %}<span class="hc-bad">Fuera de la ventana de {{ horas_ventana }} horas</span> (venció {{ limite|date:"d/m/Y H:i" }}): marca "Excepción" para hacerlo igual.{% endif %}</p>
+  {% if cambios_previos %}
+  <p class="hc-warn">Esta venta ya tiene cambios registrados:</p>
+  <ul>{% for c in cambios_previos %}
+    <li><a href="{% url 'admin:products_productchange_change' c.pk %}">#{{ c.pk }}</a> &mdash; {{ c.get_estado_display }}: {{ c.titulo_anterior }} &rarr; {{ c.titulo_nuevo }}</li>
+  {% endfor %}</ul>
+  {% endif %}
+</div>
+
+<form method="get" class="hc-box">
+  <label><b>1. Busca el producto nuevo</b></label><br>
+  <input type="text" name="q" value="{{ q }}" class="vTextField" style="width:340px" placeholder="Ej: It Takes Two" autofocus>
+  <button type="submit" class="button">Buscar</button>
+  <p style="margin:6px 0 0;font-size:12px;color:#666">Solo salen opciones con stock y cuenta cargada.</p>
+</form>
+
+{% if q %}
+<form method="post" class="hc-box">
+  {% csrf_token %}
+  <input type="hidden" name="q" value="{{ q }}">
+  <label><b>2. Elige la opción exacta (consola y licencia)</b></label>
+  {% if candidatos %}
+  <table class="hc-t">
+    <thead><tr><th></th><th>Producto</th><th>Consola</th><th>Licencia</th><th>Stock</th><th>Precio hoy</th><th>Diferencia</th></tr></thead>
+    <tbody>
+    {% for c in candidatos %}
+      <tr>
+        <td><input type="radio" name="nuevo_id" value="{{ c.gd.pk }}" required></td>
+        <td>{{ c.gd.producto.title }}</td>
+        <td>{{ c.gd.consola }}</td>
+        <td>{{ c.gd.licencia }}</td>
+        <td>{{ c.gd.stock }}</td>
+        <td>${{ c.precio }}</td>
+        <td>{% if c.diferencia > 0 %}<span class="hc-warn">paga ${{ c.diferencia }}</span>{% elif c.diferencia < 0 %}<span class="hc-ok">saldo a favor ${{ c.diferencia|cut:"-" }}</span>{% else %}sin diferencia{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <p style="margin-top:14px"><label><b>3. Monto a cobrar</b> (opcional)</label><br>
+    <input type="number" name="monto" min="0" step="1" class="vTextField" style="width:200px" placeholder="vacío = diferencia de catálogo">
+    <span style="font-size:12px;color:#666"> Si lo llenas, ese valor manda (0 = cambio sin pago).</span></p>
+  <p><label><input type="checkbox" name="excepcion" {% if not dentro_ventana %}checked{% endif %}> Excepción de ventana de {{ horas_ventana }} horas</label></p>
+  <p><label><input type="checkbox" name="enviar_correo" checked> Enviarle el enlace de pago por correo al cliente</label></p>
+  <p><label>Nota interna<br><input type="text" name="nota" class="vTextField" style="width:420px" maxlength="200"></label></p>
+  <button type="submit" class="button default" style="padding:8px 18px">Crear cambio</button>
+  {% else %}
+  <p>No hay productos con stock que coincidan con "{{ q }}".</p>
+  {% endif %}
+</form>
+{% endif %}
+{% endblock %}

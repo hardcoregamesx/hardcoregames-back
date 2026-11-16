@@ -24,6 +24,7 @@ from products.models import Products, ShoppingCar, Licenses, Consoles, \
     TypeGames, GameDetail, ProductAccounts, SaleDetail, DaysForRentail, PriceForSuscription, TypeAccounts, \
     VariablesSistema, TypeSuscriptionAccounts, Transactions, Coupon, CouponRedemption
 from products import planes, emails_planes, alegra, alianzas, referrals
+from products import cambios
 from products.productSerializers import ProductsSerializer, ProductSerializer, ShoppingCarSerializer, \
     SerializerForTypes, SerializerGameDetail, SerializerForConsole, SerializerSales, SerializerLicencesName, \
     SerializerDaysForRentail, SerializerPriceSuscriptionProduct, SerializerForVariables
@@ -1496,7 +1497,9 @@ def process_bold_event(data):
         # Cuotas y reserva (ver docs/cuotas-y-reserva.md §4.4): si esta
         # transacción es el pago de una cuota siguiente (no un checkout
         # nuevo), confirmarla como tal en vez de confirm_sale.
-        if planes.transaction_es_cuota(transaction):
+        if cambios.transaction_es_cambio(transaction):
+            cambios.confirm_change_payment(transaction)
+        elif planes.transaction_es_cuota(transaction):
             planes.confirm_installment_payment(transaction)
         else:
             confirm_sale(transaction.request, transaction=transaction)
@@ -2454,7 +2457,8 @@ def transferencia_confirmar_envio(request):
     if not transaction:
         return JsonResponse({"error": "Transaction not found"}, status=404)
 
-    if not planes.autoriza_por_plan_token(transaction, data.get("planToken")):
+    if not (planes.autoriza_por_plan_token(transaction, data.get("planToken"))
+            or cambios.autoriza_por_cambio_token(transaction, data.get("planToken"))):
         token_user_id, is_superuser = _get_verified_jwt_user(request)
         if token_user_id is None:
             return JsonResponse({"error": "No autenticado"}, status=401)
@@ -2483,7 +2487,8 @@ def transferencia_status(request):
     if not transaction:
         return JsonResponse({"error": "Transaction not found"}, status=404)
 
-    if not planes.autoriza_por_plan_token(transaction, request.GET.get("planToken")):
+    if not (planes.autoriza_por_plan_token(transaction, request.GET.get("planToken"))
+            or cambios.autoriza_por_cambio_token(transaction, request.GET.get("planToken"))):
         token_user_id, is_superuser = _get_verified_jwt_user(request)
         if token_user_id is None:
             return JsonResponse({"error": "No autenticado"}, status=401)
@@ -2627,7 +2632,9 @@ def process_transferencia_event(data):
         # forma Bold" (_notify_ventas_module) solo aplica si TODO el
         # carrito era de contado -- si hay mezcla, el evento de planes ya
         # lleva también los ítems de contado (§4.3).
-        if planes.transaction_es_cuota(transaction):
+        if cambios.transaction_es_cambio(transaction):
+            cambios.confirm_change_payment(transaction)
+        elif planes.transaction_es_cuota(transaction):
             planes.confirm_installment_payment(transaction)
         else:
             confirm_sale(transaction.request, transaction=transaction)
