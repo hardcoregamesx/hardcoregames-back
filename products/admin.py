@@ -892,8 +892,9 @@ class SalesDetailAdmin(admin.ModelAdmin):
         transaccion = None
         if usuario and combinacion:
             from products.models import Transactions
+            from products.alianzas import ESTADOS_PAGO_APROBADO
             candidatas = Transactions.objects.filter(
-                user_id=usuario, status__iexact='approved',
+                user_id=usuario, status__in=ESTADOS_PAGO_APROBADO,
                 date_transaction__lte=venta.fecha_venta + timedelta(hours=1),
             ).order_by('-date_transaction')[:30]
             import json
