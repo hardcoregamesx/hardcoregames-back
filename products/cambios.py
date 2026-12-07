@@ -173,6 +173,35 @@ def _request_json(transaction):
         return {}
 
 
+def referencia_original(cambio):
+    """id_invoice de la compra original sobre la que se hizo el cambio.
+
+    SaleDetail no guarda su transacción, así que se busca la última compra
+    aprobada del mismo usuario, anterior a la venta, cuyo carrito incluía la
+    combinación vieja (old_gamedetail). La usa el panel de ventas para sumar la
+    diferencia del cambio a la venta original en vez de crear una venta aparte."""
+    sale = cambio.saledetail
+    if not sale or not cambio.old_gamedetail_id:
+        return None
+    limite = (sale.fecha_venta or timezone.now()) + timedelta(minutes=10)
+    candidatas = (
+        Transactions.objects
+        .filter(user_id_id=sale.usuario_id, status="SALE_APPROVED", date_transaction__lte=limite)
+        .order_by("-date_transaction")[:50]
+    )
+    for t in candidatas:
+        data = _request_json(t)
+        if data.get("tipo"):
+            continue  # pago de un cambio o de una cuota, no una compra
+        for item in data.get("data") or []:
+            try:
+                if int(item.get("id_combination")) == cambio.old_gamedetail_id:
+                    return t.id_invoice
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
 def transaction_es_cambio(transaction):
     """True si esta transacción es el pago de un cambio de producto (creada
     por cambios/transferenciaCreate/ o cambios/boldHash/), no un checkout."""

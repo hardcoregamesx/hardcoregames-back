@@ -57,6 +57,7 @@ urlpatterns = [
     path("cambios/transferenciaCreate/", views_cambios.cambio_transferencia_create,
         name="cambio_transferencia_create"),
     path("cambios/boldHash/", views_cambios.cambio_bold_hash, name="cambio_bold_hash"),
+    path("cambios/porReferencia/", views_cambios.cambio_por_referencia, name="cambio_por_referencia"),
     # Beneficios aliados: ver products/alianzas.py
     path("beneficios-aliados/", views_alianzas.beneficios_aliados, name="beneficios_aliados"),
     path("beneficios-aliados/<int:aliado_id>/apertura/", views_alianzas.apertura_aliado,

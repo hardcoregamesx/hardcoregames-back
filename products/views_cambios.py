@@ -6,6 +6,7 @@ es la autorización, igual que `planToken` en las cuotas. Reutiliza las piezas
 ya probadas de views.py (parseo, firma de Bold, pagos-nequi) como
 views_planes.py."""
 import json
+import os
 
 from django.conf import settings
 from django.http import JsonResponse
@@ -191,3 +192,34 @@ def cambio_bold_hash(request):
         user_id=cambio.user,
     )
     return JsonResponse(views.build_payload(order_id, signature), status=200)
+
+
+@csrf_exempt
+def cambio_por_referencia(request):
+    """GET cambios/porReferencia/?ref=<id_invoice> — interno, para el panel de
+    ventas. Dado el pago de un cambio, dice cuál fue la compra original para
+    que ventas sume ahí la diferencia (una sola venta) en vez de registrar el
+    pago como venta aparte. Autorizado con el secreto compartido de planes."""
+    if request.method != "GET":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+    secreto = os.getenv("VENTAS_PLANES_WEBHOOK_SECRET", "")
+    if not secreto or request.headers.get("X-Planes-Token") != secreto:
+        return JsonResponse({"error": "No autorizado"}, status=403)
+    ref = (request.GET.get("ref") or "").strip()
+    transaction = Transactions.objects.filter(id_invoice=ref).first() if ref else None
+    if not transaction or not cambios.transaction_es_cambio(transaction):
+        return JsonResponse({"error": "No es el pago de un cambio"}, status=404)
+    cambio_id = cambios._request_json(transaction).get("cambio_id")
+    cambio = ProductChange.objects.filter(pk=cambio_id).select_related("saledetail").first()
+    if not cambio:
+        return JsonResponse({"error": "Cambio no encontrado"}, status=404)
+    return JsonResponse({"data": {
+        "id": cambio.pk,
+        "estado": cambio.estado,
+        "titulo_anterior": cambio.titulo_anterior,
+        "titulo_nuevo": cambio.titulo_nuevo,
+        "precio_anterior": cambio.precio_anterior,
+        "precio_nuevo": cambio.precio_nuevo,
+        "monto": cambio.monto,
+        "referencia_original": cambios.referencia_original(cambio),
+    }}, status=200)
