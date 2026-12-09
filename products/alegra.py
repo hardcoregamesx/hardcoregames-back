@@ -18,7 +18,8 @@ Reglas acordadas con el dueño:
 
 Config por variables de entorno (hc-django.env):
   ALEGRA_ENABLED=1              interruptor general (apagado por defecto)
-  ALEGRA_TOKEN                  token JWT de la integración (Bearer)
+  ALEGRA_TOKEN                  token de la integración (JWT -> Bearer, o token hex + ALEGRA_EMAIL -> Basic)
+  ALEGRA_EMAIL                  correo de la cuenta Alegra (solo para token hex)
   ALEGRA_MODE=draft|stamp       draft = borrador sin emitir a la DIAN (por defecto)
                                 stamp = emite factura electrónica real
   ALEGRA_MIN_AMOUNT=99980
@@ -31,6 +32,7 @@ Config por variables de entorno (hc-django.env):
                                 (si no se define, no se envía el correo de la factura)
   ALEGRA_MAX_ATTEMPTS=5
 """
+import base64
 import json
 import logging
 import os
@@ -81,7 +83,16 @@ def max_attempts():
 
 
 def _headers():
-    return {"Authorization": f"Bearer {_env('ALEGRA_TOKEN')}", "Content-Type": "application/json"}
+    # Token clasico de Alegra (hex): requiere ALEGRA_EMAIL y va por Basic (correo:token).
+    # Sin ALEGRA_EMAIL se asume un JWT y va por Bearer.
+    email = _env("ALEGRA_EMAIL")
+    token = _env("ALEGRA_TOKEN")
+    if email:
+        cred = base64.b64encode(f"{email}:{token}".encode()).decode()
+        auth = f"Basic {cred}"
+    else:
+        auth = f"Bearer {token}"
+    return {"Authorization": auth, "Content-Type": "application/json"}
 
 
 TIPOS_DOC = {"CC", "NIT", "CE", "PP"}
