@@ -479,6 +479,7 @@ FESTIVE_THEME_CHOICES = [
     ('navidad', '🎄 Navidad'),
     ('gta6', '🌴 GTA VI (Vice City)'),
     ('blackfriday', '🖤 Black Friday'),
+    ('metroid', '🟣 Metroid Ravenous (preventa)'),
 ]
 
 
@@ -509,7 +510,7 @@ class SystemVariablesAdmin(admin.ModelAdmin):
         VariablesSistema.objects.get_or_create(
             nombre_variable='tema_festivo',
             defaults={
-                'descripcion': 'SWITCH: tema festivo del sitio (none / halloween / navidad / gta6 / blackfriday)',
+                'descripcion': 'SWITCH: tema festivo del sitio (none / halloween / navidad / gta6 / blackfriday / metroid)',
                 'valor': 'none',
                 'estado': True,
             },
