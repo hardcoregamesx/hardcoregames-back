@@ -1247,7 +1247,10 @@ def confirm_sale_get(request):
         payload = {'message': 'token invalido', 'data': [], 'code': '00', 'status': 200}
         return HttpResponse(JsonResponse(payload), content_type="application/json")
 def validate_token(token):
-    return token == settings.TOKEN_CONFIRM_SALE
+    expected = settings.TOKEN_CONFIRM_SALE
+    if not expected or not token:
+        return False
+    return __import__('hmac').compare_digest(token.encode(), expected.encode())
 
 def convert_console_name(console_name):
     console_name = console_name.replace(" ", "").lower()

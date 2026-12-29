@@ -151,7 +151,6 @@ DATABASES = {
     }
 }
 
-#DATABASES["default"] = dj_database_url.parse("postgres://hardcoregames_user:2q8EyqLkflfpSjtMfAkAphoThSmkDy1V@dpg-ckhfi94ldqrs73a4kc3g-a.oregon-postgres.render.com/hardcoregames")
 
 # Cache compartido entre workers de Gunicorn (LocMemCache falla con --workers > 1)
 CACHES = {
@@ -237,7 +236,8 @@ PENDING_URL = os.environ.get("PENDING_URL")
 REDIRECTION_URL_BOLD = os.environ.get("REDIRECTION_URL_BOLD")
 SUBJECT_EMAIL_FOR_CONFIRMATION = "Confirmación de email en HardCoreGames"
 TEMPLATE_FOR_EMAIL_CONFIRMATION = os.environ.get("TEMPLATE_FOR_EMAIL_CONFIRMATION")
-TOKEN_CONFIRM_SALE = 'XqYH26xdzLidEFa'
+# Sin valor en el entorno, confirmSaleGet rechaza todo.
+TOKEN_CONFIRM_SALE = os.environ.get('TOKEN_CONFIRM_SALE', '')
 API_KEY_BOLD = os.environ.get("API_KEY_BOLD")
 SECRET_KEY_BOLD = os.environ.get("SECRET_KEY_BOLD")
 
